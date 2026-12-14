@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, time
+from typing import Any
 
 from bujo.exceptions import InvalidDateError
 from bujo.models.entry import Entry
@@ -64,3 +65,27 @@ class Event(Entry):
     def symbol(self) -> str:
         """Symbole BuJo d'un événement : un cercle."""
         return "○"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Ajoute la date et l'heure de l'événement au dictionnaire."""
+        data = super().to_dict()
+        data["event_date"] = self.event_date.isoformat()
+        if self.event_time is None:
+            data["event_time"] = None
+        else:
+            data["event_time"] = self.event_time.isoformat()
+        return data
+
+    @classmethod
+    def _create_from_dict(cls, data: dict[str, Any]) -> Event:
+        """Appelle le constructeur d'Event avec sa date et son heure."""
+        event_time = None
+        if data.get("event_time") is not None:
+            event_time = time.fromisoformat(data["event_time"])
+        return cls(
+            data["name"],
+            date.fromisoformat(data["event_date"]),
+            event_time,
+            data.get("description", ""),
+            date.fromisoformat(data["log_date"]),
+        )

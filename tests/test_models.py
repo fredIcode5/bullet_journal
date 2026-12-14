@@ -1,7 +1,7 @@
 """Tests du modèle : énumérations, Entry et Task."""
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -227,3 +227,61 @@ def test_public_imports() -> None:
 
     for name in bujo.models.__all__:
         assert hasattr(bujo.models, name)
+
+
+def test_migrate() -> None:
+    """La migration crée une nouvelle tâche liée à l'ancienne."""
+    tomorrow = date.today() + timedelta(days=1)
+    old = Task("pain", "boulangerie")
+    old.add_signifier(Signifier.PRIORITY)
+    new = old.migrate(tomorrow)
+    assert old.state is TaskState.MIGRATED
+    assert str(old) == "> pain"
+    assert new.state is TaskState.TODO
+    assert new.log_date == tomorrow
+    assert new.id != old.id
+    assert new.name == "pain"
+    assert new.description == "boulangerie"
+    assert new.has_signifier(Signifier.PRIORITY)
+    assert old.migrated_to == new.id
+    assert new.migrated_from == old.id
+
+
+def test_schedule() -> None:
+    """La planification passe l'ancienne tâche à SCHEDULED."""
+    next_month = date.today() + timedelta(days=31)
+    old = Task("vacances")
+    new = old.schedule(next_month)
+    assert old.state is TaskState.SCHEDULED
+    assert new.log_date == next_month
+
+
+def test_migrate_done_task_raises() -> None:
+    """On ne peut pas migrer une tâche terminée."""
+    task = Task("pain")
+    task.complete()
+    with pytest.raises(InvalidTransitionError):
+        task.migrate(date.today() + timedelta(days=1))
+
+
+def test_migrate_to_past_raises() -> None:
+    """Migrer vers le passé lève InvalidDateError, la tâche reste intacte."""
+    task = Task("pain")
+    with pytest.raises(InvalidDateError):
+        task.migrate(date.today() - timedelta(days=1))
+    assert task.state is TaskState.TODO
+    assert task.migrated_to is None
+
+
+def test_migrate_invalid_date_raises() -> None:
+    """Une date cible qui n'est pas une date lève InvalidDateError."""
+    with pytest.raises(InvalidDateError):
+        Task("pain").migrate("demain")  # type: ignore[arg-type]
+
+
+def test_migrated_task_is_final() -> None:
+    """Une tâche migrée ne peut plus changer d'état."""
+    task = Task("pain")
+    task.migrate(date.today() + timedelta(days=1))
+    with pytest.raises(InvalidTransitionError):
+        task.reopen()

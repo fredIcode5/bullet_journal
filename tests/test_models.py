@@ -1,13 +1,19 @@
 """Tests du modèle : énumérations, Entry et Task."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import pytest
 
-from bujo.exceptions import EmptyNameError, InvalidTransitionError
+from bujo.exceptions import (
+    EmptyNameError,
+    InvalidDateError,
+    InvalidTransitionError,
+)
 from bujo.models.entry import Entry
 from bujo.models.enums import EntryType, Signifier, TaskState
+from bujo.models.event import Event
+from bujo.models.note import Note
 from bujo.models.task import Task
 
 
@@ -180,3 +186,36 @@ def test_cancel_done_raises() -> None:
     task.complete()
     with pytest.raises(InvalidTransitionError):
         task.cancel()
+
+
+def test_note() -> None:
+    """Une note a le type NOTE et le symbole –."""
+    note = Note("Idée de cadeau")
+    assert note.entry_type is EntryType.NOTE
+    assert str(note) == "– Idée de cadeau"
+
+
+def test_event() -> None:
+    """Un événement garde sa date et son heure."""
+    event = Event("Dentiste", date(2026, 12, 20), time(14, 30))
+    assert event.entry_type is EntryType.EVENT
+    assert event.event_date == date(2026, 12, 20)
+    assert event.event_time == time(14, 30)
+    assert str(event) == "○ Dentiste"
+
+
+def test_event_without_time() -> None:
+    """L'heure d'un événement est facultative."""
+    assert Event("Noël", date(2026, 12, 25)).event_time is None
+
+
+def test_event_invalid_date() -> None:
+    """Une date qui n'est pas un objet date lève InvalidDateError."""
+    with pytest.raises(InvalidDateError):
+        Event("Dentiste", "20/12/2026")  # type: ignore[arg-type]
+
+
+def test_event_empty_name() -> None:
+    """Un événement sans nom lève EmptyNameError."""
+    with pytest.raises(EmptyNameError):
+        Event("  ", date(2026, 12, 20))

@@ -219,3 +219,11 @@ def test_event_empty_name() -> None:
     """Un événement sans nom lève EmptyNameError."""
     with pytest.raises(EmptyNameError):
         Event("  ", date(2026, 12, 20))
+
+
+def test_public_imports() -> None:
+    """Tout le modèle est importable depuis bujo.models."""
+    import bujo.models
+
+    for name in bujo.models.__all__:
+        assert hasattr(bujo.models, name)

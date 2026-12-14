@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, time, timedelta
+from datetime import date, time
 
 import pytest
 
@@ -10,54 +10,48 @@ from bujo.exceptions import EmptyNameError
 from bujo.models import Entry, Event, Note, Signifier, Task, TaskState
 
 
-def test_task_to_dict() -> None:
+def test_task_to_dict(priority_task: Task) -> None:
     """to_dict écrit les dates en ISO et les énumérations en texte."""
-    task = Task("pain", "boulangerie", date(2026, 12, 20))
-    task.add_signifier(Signifier.PRIORITY)
-    data = task.to_dict()
+    data = priority_task.to_dict()
     assert data["type"] == "task"
-    assert data["name"] == "pain"
+    assert data["name"] == "Rendre le projet"
     assert data["log_date"] == "2026-12-20"
     assert data["state"] == "todo"
     assert data["signifiers"] == ["priority"]
     json.dumps(data)  # le dictionnaire doit être écrivable en JSON
 
 
-def test_task_round_trip() -> None:
+def test_task_round_trip(done_task: Task) -> None:
     """Une tâche relue est identique à l'originale."""
-    task = Task("pain", "boulangerie", date(2026, 12, 20))
-    task.add_signifier(Signifier.INSPIRATION)
-    task.complete()
-    copy = Entry.from_dict(task.to_dict())
+    done_task.add_signifier(Signifier.INSPIRATION)
+    copy = Entry.from_dict(done_task.to_dict())
     assert isinstance(copy, Task)
-    assert copy.id == task.id
-    assert copy.name == task.name
-    assert copy.description == task.description
-    assert copy.created_at == task.created_at
-    assert copy.log_date == task.log_date
+    assert copy.id == done_task.id
+    assert copy.name == done_task.name
+    assert copy.description == done_task.description
+    assert copy.created_at == done_task.created_at
+    assert copy.log_date == done_task.log_date
     assert copy.state is TaskState.DONE
-    assert copy.signifiers == task.signifiers
+    assert copy.signifiers == done_task.signifiers
 
 
-def test_migrated_task_round_trip() -> None:
+def test_migrated_task_round_trip(task: Task, tomorrow: date) -> None:
     """Les liens de migration sont conservés."""
-    old = Task("pain")
-    new = old.migrate(date.today() + timedelta(days=1))
-    old_copy = Entry.from_dict(old.to_dict())
+    new = task.migrate(tomorrow)
+    old_copy = Entry.from_dict(task.to_dict())
     new_copy = Entry.from_dict(new.to_dict())
     assert isinstance(old_copy, Task) and isinstance(new_copy, Task)
     assert old_copy.state is TaskState.MIGRATED
     assert old_copy.migrated_to == new.id
-    assert new_copy.migrated_from == old.id
+    assert new_copy.migrated_from == task.id
 
 
-def test_event_round_trip() -> None:
+def test_event_round_trip(event: Event) -> None:
     """Un événement relu garde sa date et son heure."""
-    event = Event("Dentiste", date(2026, 12, 20), time(14, 30))
     copy = Entry.from_dict(event.to_dict())
     assert isinstance(copy, Event)
     assert copy.id == event.id
-    assert copy.event_date == date(2026, 12, 20)
+    assert copy.event_date == event.event_date
     assert copy.event_time == time(14, 30)
 
 
@@ -70,9 +64,8 @@ def test_event_without_time_round_trip() -> None:
     assert copy.event_time is None
 
 
-def test_note_round_trip() -> None:
+def test_note_round_trip(note: Note) -> None:
     """Une note relue est identique à l'originale."""
-    note = Note("Idée de cadeau")
     copy = Entry.from_dict(note.to_dict())
     assert isinstance(copy, Note)
     assert copy.id == note.id

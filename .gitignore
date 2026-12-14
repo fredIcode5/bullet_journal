@@ -1,0 +1,22 @@
+# Environnements virtuels : chacun recrée le sien avec requirements.txt
+.venv/
+venv/
+Bujo-env/
+
+# Fichiers générés par Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Fichiers générés par les outils de test et de documentation
+.pytest_cache/
+.coverage
+htmlcov/
+docs/build/
+
+# Fichiers propres à l'éditeur ou au système
+.vscode/
+.idea/
+.DS_Store

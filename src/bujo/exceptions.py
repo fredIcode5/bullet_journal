@@ -1,4 +1,8 @@
+"""Exceptions propres à la bibliothèque bujo.
 
+Toutes les exceptions héritent de :class:`BujoError`, ce qui permet
+d'attraper n'importe quelle erreur du journal avec un seul ``except``.
+"""
 from __future__ import annotations
 
 

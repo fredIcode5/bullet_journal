@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import Any
 
 from bujo.exceptions import InvalidDateError, InvalidTransitionError
 from bujo.models.entry import Entry
@@ -165,3 +166,18 @@ class Task(Entry):
         self._migrated_to = new_task.id
         self._transition(new_state)
         return new_task
+
+    def to_dict(self) -> dict[str, Any]:
+        """Ajoute l'état et les liens de migration au dictionnaire."""
+        data = super().to_dict()
+        data["state"] = self.state.value
+        data["migrated_from"] = self.migrated_from
+        data["migrated_to"] = self.migrated_to
+        return data
+
+    def _restore_from_dict(self, data: dict[str, Any]) -> None:
+        """Remet aussi l'état et les liens de migration d'origine."""
+        super()._restore_from_dict(data)
+        self._state = TaskState(data["state"])
+        self._migrated_from = data.get("migrated_from")
+        self._migrated_to = data.get("migrated_to")

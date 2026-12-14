@@ -31,3 +31,17 @@ class TaskState(Enum):
             TaskState.MIGRATED: ">",
             TaskState.SCHEDULED: "<",
         }[self]
+
+
+class Signifier(Enum):
+    """Signifiant BuJo qu'on peut ajouter devant une entrée."""
+
+    PRIORITY = "priority"
+    INSPIRATION = "inspiration"
+
+    @property
+    def symbol(self) -> str:
+        """Symbole BuJo associé au signifiant."""
+        if self is Signifier.PRIORITY:
+            return "*"
+        return "!"

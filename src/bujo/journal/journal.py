@@ -4,8 +4,8 @@ from __future__ import annotations
 import logging
 from datetime import date, time
 
-from bujo.exceptions import EntryNotFoundError, NotATaskError
-from bujo.journal.logs import DailyLog
+from bujo.exceptions import EntryNotFoundError, InvalidDateError, NotATaskError
+from bujo.journal.logs import DailyLog, MonthlyLog
 from bujo.models import Entry, Event, Note, Task
 
 logger = logging.getLogger(__name__)
@@ -220,6 +220,135 @@ class Journal:
             pending.extend(self._daily_logs[day].open_tasks())
         return pending
 
+    # ------------------------------------------------------------------
+    # Niveau 2 : les pages du jour et du mois
+    # ------------------------------------------------------------------
+
+    def daily_log(self, day: date | None = None) -> DailyLog:
+        """Renvoie la page du jour ``day`` (aujourd'hui par défaut).
+
+        La page est créée, vide, si elle n'existe pas encore.
+
+        Raises
+        ------
+        InvalidDateError
+            Si ``day`` n'est pas une date.
+        """
+        day = day or date.today()
+        if day not in self._daily_logs:
+            self._daily_logs[day] = DailyLog(day)
+        return self._daily_logs[day]
+
+    def daily_logs(self, year: int, month: int) -> list[DailyLog]:
+        """Pages existantes du mois, du premier au dernier jour.
+
+        Raises
+        ------
+        InvalidDateError
+            Si le mois n'est pas compris entre 1 et 12.
+        """
+        _check_month(month)
+        return [
+            self._daily_logs[day]
+            for day in sorted(self._daily_logs)
+            if day.year == year and day.month == month
+        ]
+
+    def monthly_log(self, year: int, month: int) -> MonthlyLog:
+        """Page du mois : toutes les entrées du mois, dans l'ordre des jours.
+
+        Raises
+        ------
+        InvalidDateError
+            Si le mois n'est pas compris entre 1 et 12.
+        """
+        log = MonthlyLog(year, month)
+        for page in self.daily_logs(year, month):
+            for entry in page:
+                log._add(entry)
+        return log
+
+    # ------------------------------------------------------------------
+    # Niveau 2 : les migrations
+    # ------------------------------------------------------------------
+
+    def migrate_task(self, entry_id: str, target_date: date) -> Task:
+        """Migre la tâche ``entry_id`` vers le jour ``target_date``.
+
+        L'ancienne tâche reste à sa place, marquée « migrée » (``>``) ; la
+        nouvelle tâche est rangée dans la page de ``target_date``.
+
+        Returns
+        -------
+        Task
+            La nouvelle tâche.
+
+        Raises
+        ------
+        EntryNotFoundError
+            Si aucune entrée n'a cet id.
+        NotATaskError
+            Si l'entrée n'est pas une tâche.
+        InvalidTransitionError
+            Si la tâche n'est pas à faire.
+        InvalidDateError
+            Si ``target_date`` est invalide ou dans le passé.
+        """
+        new_task = self._get_task(entry_id).migrate(target_date)
+        self._add(new_task)
+        return new_task
+
+    def migrate_day(self, from_day: date, to_day: date) -> list[Task]:
+        """Migre toutes les tâches à faire de ``from_day`` vers ``to_day``.
+
+        Returns
+        -------
+        list of Task
+            Les nouvelles tâches (vide s'il n'y avait rien à migrer).
+
+        Raises
+        ------
+        InvalidDateError
+            Si ``to_day`` est invalide ou dans le passé. Dans ce cas, aucune
+            tâche n'est migrée.
+        """
+        _check_target(to_day)
+        if from_day not in self._daily_logs:
+            return []
+        # open_tasks() renvoie une nouvelle liste : on peut ajouter des
+        # tâches au journal pendant la boucle sans la perturber.
+        tasks = self._daily_logs[from_day].open_tasks()
+        migrated = [self.migrate_task(task.id, to_day) for task in tasks]
+        logger.info(
+            "%d tâche(s) migrée(s) du %s au %s",
+            len(migrated), from_day, to_day,
+        )
+        return migrated
+
+    def migrate_month(self, year: int, month: int) -> list[Task]:
+        """Migre les tâches à faire d'un mois vers le mois suivant.
+
+        Les tâches sont recopiées au 1er du mois suivant (décembre 2026 ->
+        1er janvier 2027). Si ce jour est déjà passé, elles sont recopiées
+        à aujourd'hui.
+
+        Returns
+        -------
+        list of Task
+            Les nouvelles tâches.
+
+        Raises
+        ------
+        InvalidDateError
+            Si le mois n'est pas compris entre 1 et 12.
+        """
+        next_year, next_month = next_month_of(year, month)
+        target = max(date(next_year, next_month, 1), date.today())
+        migrated: list[Task] = []
+        for page in self.daily_logs(year, month):
+            migrated.extend(self.migrate_day(page.day, target))
+        return migrated
+
     def __len__(self) -> int:
         """Nombre total d'entrées dans le journal."""
         return len(self._locations)
@@ -227,3 +356,32 @@ class Journal:
     def __contains__(self, entry_id: object) -> bool:
         """Indique si une entrée d'id ``entry_id`` est dans le journal."""
         return entry_id in self._locations
+
+
+def next_month_of(year: int, month: int) -> tuple[int, int]:
+    """Renvoie l'année et le mois qui suivent ``month``/``year``.
+
+    Décembre est suivi de janvier de l'année suivante :
+    ``next_month_of(2026, 12) == (2027, 1)``.
+
+    Raises
+    ------
+    InvalidDateError
+        Si le mois n'est pas compris entre 1 et 12.
+    """
+    _check_month(month)
+    if month == 12:
+        return year + 1, 1
+    return year, month + 1
+
+
+def _check_month(month: int) -> None:
+    """Lève InvalidDateError si le mois n'est pas compris entre 1 et 12."""
+    if not 1 <= month <= 12:
+        raise InvalidDateError(f"Mois invalide : {month}.")
+
+
+def _check_target(target: date) -> None:
+    """Lève InvalidDateError si la date cible est invalide ou passée."""
+    if not isinstance(target, date) or target < date.today():
+        raise InvalidDateError("La date cible est invalide ou passée.")

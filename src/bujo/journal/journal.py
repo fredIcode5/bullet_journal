@@ -536,6 +536,26 @@ class Journal:
             )
         collection._add(entry)
 
+    def all_entries(self) -> list[Entry]:
+        """Toutes les entrées du journal, chacune une seule fois.
+
+        Ordre : les pages des jours (de la plus ancienne à la plus récente),
+        puis le Future Log, puis les entrées rangées seulement dans des
+        collections.
+        """
+        pages: list[Log] = [
+            self._daily_logs[day] for day in sorted(self._daily_logs)
+        ]
+        pages.append(self._future_log)
+        pages.extend(self._collections.values())
+        # Dictionnaire id -> entrée : une entrée présente sur deux pages
+        # n'est gardée qu'une fois, à sa première place.
+        unique: dict[str, Entry] = {}
+        for page in pages:
+            for entry in page:
+                unique.setdefault(entry.id, entry)
+        return list(unique.values())
+
     # ------------------------------------------------------------------
     # Niveau 3 : l'index
     # ------------------------------------------------------------------

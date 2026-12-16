@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, time
+from typing import Any
 
 from bujo.exceptions import (
     CollectionNotFoundError,
@@ -16,6 +17,11 @@ from bujo.journal.logs import Collection, DailyLog, FutureLog, Log, MonthlyLog
 from bujo.models import Entry, Event, Note, Task
 
 logger = logging.getLogger(__name__)
+
+#: Version du format produit par ``Journal.to_dict()``. Elle change si la
+#: structure du dictionnaire change, pour refuser un ancien fichier au lieu
+#: de le lire de travers.
+FORMAT_VERSION = 1
 
 
 class Journal:
@@ -550,6 +556,110 @@ class Journal:
         pages.extend(self._collections.values())
         return [(page.title, len(page)) for page in pages]
 
+    # ------------------------------------------------------------------
+    # Niveau 3 : sauvegarde en dictionnaire (pour JSON) et relecture
+    # ------------------------------------------------------------------
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convertit tout le journal en dictionnaire prêt pour JSON.
+
+        Chaque entrée est convertie par ``Entry.to_dict()``. Les pages des
+        jours sont écrites dans l'ordre des jours, même vides.
+
+        Returns
+        -------
+        dict
+            ``{"version": 1, "daily_logs": [...], "future_log": [...],
+            "collections": [...]}``.
+        """
+        return {
+            "version": FORMAT_VERSION,
+            "daily_logs": [
+                {
+                    "day": day.isoformat(),
+                    "entries": [e.to_dict() for e in self._daily_logs[day]],
+                }
+                for day in sorted(self._daily_logs)
+            ],
+            "future_log": [e.to_dict() for e in self._future_log],
+            "collections": [
+                {
+                    "name": collection.name,
+                    "entries": [e.to_dict() for e in collection],
+                }
+                for collection in self._collections.values()
+            ],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Journal:
+        """Recrée un journal à partir du résultat de :meth:`to_dict`.
+
+        Chaque entrée est recréée par ``Entry.from_dict()``, qui revalide
+        tout. Une entrée qui est à la fois dans une page et dans une
+        collection redevient un seul et même objet.
+
+        Parameters
+        ----------
+        data : dict
+            Dictionnaire produit par :meth:`to_dict`.
+
+        Returns
+        -------
+        Journal
+            Le journal recréé.
+
+        Raises
+        ------
+        KeyError
+            Si une clé obligatoire manque.
+        ValueError
+            Si une valeur est invalide : version inconnue, date mal écrite,
+            nom vide, id en double, collection en double... (les erreurs de
+            validation de bujo héritent de ``ValueError``).
+        """
+        if not isinstance(data, dict):
+            raise ValidationError("Le journal doit être un dictionnaire.")
+        if data.get("version") != FORMAT_VERSION:
+            raise ValidationError(
+                f"Version de format inconnue : {data.get('version')!r}."
+            )
+        journal = cls()
+        for page_data in _as_list(data["daily_logs"], "daily_logs"):
+            page = journal.daily_log(_parse_day(page_data["day"]))
+            for entry_data in _as_list(page_data["entries"], "entries"):
+                journal._restore(_load_entry(entry_data), page)
+        for entry_data in _as_list(data["future_log"], "future_log"):
+            journal._restore(_load_entry(entry_data), journal._future_log)
+        # Entrées rangées seulement dans des collections, déjà recréées.
+        loose: dict[str, Entry] = {}
+        for coll_data in _as_list(data["collections"], "collections"):
+            try:
+                collection = journal.create_collection(coll_data["name"])
+            except DuplicateCollectionError as exc:
+                raise ValidationError(str(exc)) from exc
+            for entry_data in _as_list(coll_data["entries"], "entries"):
+                entry = _load_entry(entry_data)
+                if entry.id in journal._locations:
+                    entry = journal._locations[entry.id]._get(entry.id)
+                else:
+                    entry = loose.setdefault(entry.id, entry)
+                collection._add(entry)
+        return journal
+
+    def _restore(self, entry: Entry, page: Log) -> None:
+        """Range une entrée relue dans ``page`` (réservé à from_dict).
+
+        Raises
+        ------
+        ValidationError
+            Si une entrée de même id est déjà dans le journal.
+        """
+        if entry.id in self._locations:
+            raise ValidationError(f"Identifiant en double : {entry.id}.")
+        page._add(entry)
+        self._locations[entry.id] = page
+
     def __len__(self) -> int:
         """Nombre total d'entrées dans le journal."""
         return len(self._locations)
@@ -586,3 +696,49 @@ def _check_target(target: date) -> None:
     """Lève InvalidDateError si la date cible est invalide ou passée."""
     if not isinstance(target, date) or target < date.today():
         raise InvalidDateError("La date cible est invalide ou passée.")
+
+
+def _as_list(value: Any, key: str) -> list[Any]:
+    """Vérifie que ``value`` est une liste et la renvoie.
+
+    Raises
+    ------
+    ValidationError
+        Si ``value`` n'est pas une liste.
+    """
+    if not isinstance(value, list):
+        raise ValidationError(f"« {key} » doit être une liste.")
+    return value
+
+
+def _load_entry(data: Any) -> Entry:
+    """Recrée une entrée avec ``Entry.from_dict()``.
+
+    Raises
+    ------
+    KeyError
+        Si une clé obligatoire manque.
+    ValueError
+        Si la donnée n'est pas un dictionnaire d'entrée valide.
+    """
+    if not isinstance(data, dict):
+        raise ValidationError("Une entrée doit être un dictionnaire.")
+    try:
+        return Entry.from_dict(data)
+    except (TypeError, AttributeError) as exc:
+        # Valeur du mauvais type, par exemple un nom qui n'est pas un texte.
+        raise ValidationError(f"Entrée invalide : {exc}") from exc
+
+
+def _parse_day(value: Any) -> date:
+    """Relit un jour écrit au format ISO (``"2026-12-20"``).
+
+    Raises
+    ------
+    InvalidDateError
+        Si ``value`` n'est pas une date ISO valide.
+    """
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidDateError(f"Jour invalide : {value!r}.") from exc

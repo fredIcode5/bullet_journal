@@ -1,11 +1,15 @@
-"""Pages du journal : la classe abstraite Log, DailyLog et MonthlyLog."""
+"""Pages du journal : la classe abstraite Log et ses sous-classes.
+
+DailyLog (un jour), MonthlyLog (un mois), FutureLog (les mois à venir) et
+Collection (une page thématique).
+"""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from datetime import date
 
-from bujo.exceptions import InvalidDateError
+from bujo.exceptions import EmptyNameError, InvalidDateError
 from bujo.models import Entry, Task, TaskState
 
 #: Noms des jours, du lundi (0) au dimanche (6), comme date.weekday().
@@ -147,3 +151,82 @@ class MonthlyLog(Log):
     def title(self) -> str:
         """Titre du mois, par exemple « Décembre 2026 »."""
         return f"{MONTH_NAMES[self._month].capitalize()} {self._year}"
+
+
+class FutureLog(Log):
+    """Future Log : la page unique des tâches planifiées pour plus tard.
+
+    Chaque tâche planifiée y est rangée avec, pour ``log_date``, le 1er jour
+    du mois prévu. Le journal n'a qu'un seul Future Log (voir
+    ``Journal.future_log``).
+    """
+
+    @property
+    def title(self) -> str:
+        """Titre de la page : « Future Log »."""
+        return "Future Log"
+
+    def tasks_for(self, year: int, month: int) -> list[Task]:
+        """Tâches planifiées pour le mois ``month`` de l'année ``year``.
+
+        Raises
+        ------
+        InvalidDateError
+            Si le mois n'est pas compris entre 1 et 12.
+        """
+        if not 1 <= month <= 12:
+            raise InvalidDateError(f"Mois invalide : {month}.")
+        return [
+            task for task in self.tasks()
+            if (task.log_date.year, task.log_date.month) == (year, month)
+        ]
+
+    def months(self) -> list[tuple[int, int]]:
+        """Mois qui ont au moins une tâche planifiée, triés.
+
+        Returns
+        -------
+        list of tuple
+            Couples ``(année, mois)``, du plus proche au plus lointain.
+        """
+        months = {(t.log_date.year, t.log_date.month) for t in self.tasks()}
+        return sorted(months)
+
+
+class Collection(Log):
+    """Collection : une page thématique, comme « Livres à lire ».
+
+    Une collection rassemble des entrées autour d'un thème, quelle que soit
+    leur date. Une entrée du journal peut aussi être rangée dans une
+    collection : c'est alors le même objet, pas une copie.
+
+    Parameters
+    ----------
+    name : str
+        Nom de la collection, non vide. Il sert aussi de titre.
+
+    Raises
+    ------
+    EmptyNameError
+        Si le nom est vide, ne contient que des espaces ou n'est pas un
+        texte.
+    """
+
+    def __init__(self, name: str) -> None:
+        """Crée la collection vide ``name``."""
+        if not isinstance(name, str) or not name.strip():
+            raise EmptyNameError(
+                "Le nom de la collection ne peut pas être vide."
+            )
+        super().__init__()
+        self._name = name.strip()
+
+    @property
+    def name(self) -> str:
+        """Nom de la collection."""
+        return self._name
+
+    @property
+    def title(self) -> str:
+        """Titre de la page : le nom de la collection."""
+        return self._name

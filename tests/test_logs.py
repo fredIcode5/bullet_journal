@@ -1,12 +1,13 @@
-"""Tests des pages du journal : Log, DailyLog et MonthlyLog."""
+"""Tests des pages du journal : Log, DailyLog, MonthlyLog, FutureLog et
+Collection."""
 from __future__ import annotations
 
 from datetime import date
 
 import pytest
 
-from bujo.exceptions import InvalidDateError
-from bujo.journal import DailyLog, Log, MonthlyLog
+from bujo.exceptions import EmptyNameError, InvalidDateError
+from bujo.journal import Collection, DailyLog, FutureLog, Log, MonthlyLog
 from bujo.models import Event, Note, Task
 
 
@@ -84,3 +85,46 @@ def test_remove_entry(day: date, task: Task, note: Note) -> None:
     assert log._remove(task.id) is task
     assert task.id not in log
     assert log.entries == [note]
+
+
+# ----------------------------------------------------------------------
+# Niveau 3 : Future Log et collections
+# ----------------------------------------------------------------------
+
+
+def test_future_log_tasks_by_month(note: Note) -> None:
+    """Le Future Log trie ses tâches par mois, sans compter les notes."""
+    log = FutureLog()
+    march = Task("Déclarer les impôts", log_date=date(2099, 3, 1))
+    april = Task("Réviser la voiture", log_date=date(2099, 4, 1))
+    january = Task("Vœux", log_date=date(2100, 1, 1))
+    for entry in (april, january, march, note):
+        log._add(entry)
+    assert log.title == "Future Log"
+    assert log.tasks_for(2099, 3) == [march]
+    assert log.tasks_for(2099, 5) == []
+    assert log.months() == [(2099, 3), (2099, 4), (2100, 1)]
+
+
+@pytest.mark.parametrize("month", [0, 13])
+def test_future_log_invalid_month(month: int) -> None:
+    """Un mois hors de 1..12 lève InvalidDateError."""
+    with pytest.raises(InvalidDateError):
+        FutureLog().tasks_for(2099, month)
+
+
+def test_collection(task: Task, note: Note) -> None:
+    """Une collection a un nom, qui sert de titre, et contient des entrées."""
+    books = Collection("  Livres à lire ")
+    books._add(task)
+    books._add(note)
+    assert books.name == "Livres à lire"
+    assert books.title == "Livres à lire"
+    assert books.entries == [task, note]
+
+
+@pytest.mark.parametrize("name", ["", "   ", None])
+def test_collection_empty_name(name: object) -> None:
+    """Un nom vide ou qui n'est pas un texte lève EmptyNameError."""
+    with pytest.raises(EmptyNameError):
+        Collection(name)  # type: ignore[arg-type]

@@ -1,5 +1,14 @@
-"""Le journal : les pages (Daily Log, Monthly Log) et la classe Journal."""
+"""Le journal : ses pages, la classe Journal et la recherche multicritère."""
 from bujo.journal.journal import Journal
-from bujo.journal.logs import DailyLog, Log, MonthlyLog
+from bujo.journal.logs import Collection, DailyLog, FutureLog, Log, MonthlyLog
+from bujo.journal.search import search
 
-__all__ = ["DailyLog", "Journal", "Log", "MonthlyLog"]
+__all__ = [
+    "Collection",
+    "DailyLog",
+    "FutureLog",
+    "Journal",
+    "Log",
+    "MonthlyLog",
+    "search",
+]

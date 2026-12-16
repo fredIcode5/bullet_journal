@@ -109,13 +109,41 @@ précis rend aussi les messages et les tests plus clairs qu'une
 ``ValueError`` générique.
 
 
-6. Pourquoi des dictionnaires et un index ?
--------------------------------------------
+6. Pourquoi des dictionnaires plutôt que des listes ?
+-----------------------------------------------------
 
-Le journal (bloc B) range ses pages dans des dictionnaires (par exemple
-``dict[date, DailyLog]``) et garde un index ``id -> page``. Retrouver une
-entrée par son identifiant est alors immédiat, au lieu de parcourir toutes
-les pages et toutes les entrées comme il faudrait le faire avec une liste.
+Le journal (bloc B) range tout dans des dictionnaires :
+
+=========================  ===============================================
+Dictionnaire               Sert à
+=========================  ===============================================
+``_daily_logs``            jour -> page du jour
+``_locations``             id d'une entrée -> page où elle se trouve
+``_collections``           nom -> collection
+``Log._entries``           id -> entrée, dans chaque page
+=========================  ===============================================
+
+Avec une **liste**, retrouver l'entrée d'id ``"a1b2..."`` oblige à la
+parcourir élément par élément : le temps grandit avec le nombre d'entrées
+(il faut en moyenne lire la moitié de la liste). Un **dictionnaire** range
+chaque valeur à une place calculée à partir de sa clé (son *hachage*) :
+``self._locations[entry_id]`` va directement à la bonne case, en un temps
+qui ne dépend pas du nombre d'entrées.
+
+Ce choix rend aussi certaines règles faciles à garantir :
+
+- une clé est **unique** : deux collections ne peuvent pas porter le même
+  nom, et ``create_collection`` le vérifie en une ligne
+  (``name in self._collections``) avant de lever
+  ``DuplicateCollectionError`` ;
+- ``delete_entry`` retire une entrée de sa page sans chercher où elle est ;
+- depuis Python 3.7, un dictionnaire **garde l'ordre d'ajout** : une page
+  affiche donc ses entrées dans l'ordre où elles ont été écrites, comme une
+  liste.
+
+La recherche (``search``) parcourt toutes les entrées : là, aucune
+structure ne dispense de tout lire, puisque chaque entrée doit être
+comparée aux critères.
 
 
 7. Pourquoi le format JSON plutôt que ``pickle`` ?
@@ -136,3 +164,27 @@ Ce dictionnaire est enregistré en **JSON** plutôt qu'avec ``pickle`` :
 - **validation** : ``from_dict()`` repasse par les constructeurs, donc un
   nom vide, une date mal écrite ou un type inconnu sont refusés
   (``ValueError`` ou ``KeyError``) au lieu de créer un objet incohérent.
+
+
+8. Comment passe-t-on de décembre à janvier ?
+---------------------------------------------
+
+Le mois qui suit décembre n'est pas « le mois 13 » mais janvier de
+l'année suivante. Ce calcul est écrit à **un seul endroit**, dans
+``next_month_of(year, month)`` :
+
+- si ``month == 12``, elle renvoie ``(year + 1, 1)`` ;
+- sinon, elle renvoie ``(year, month + 1)``.
+
+``migrate_month(2026, 12)`` s'en sert pour recopier les tâches au
+1er janvier 2027. Le Future Log, lui, compare des **couples**
+``(année, mois)`` à travers des dates : ``schedule_task`` vérifie que le
+1er du mois visé est après le 1er du mois en cours. Python compare d'abord
+l'année puis le mois, donc janvier 2027 est bien « après » décembre 2026,
+alors qu'une comparaison du seul numéro de mois (1 < 12) dirait l'inverse.
+
+Le dernier jour du mois ne demande aucun calcul : les pages sont rangées
+par objet ``date``, qui connaît la longueur de chaque mois (et les années
+bissextiles). Les tests ``tests/test_edge_cases.py`` vérifient ces cas :
+31 janvier -> 1er février, 28 février 2100 (non bissextile), 29 février
+2096 (bissextile) et 31 décembre -> 1er janvier.

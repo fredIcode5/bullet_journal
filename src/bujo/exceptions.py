@@ -38,6 +38,10 @@ class DuplicateCollectionError(BujoError):
     """Une collection portant ce nom existe déjà."""
 
 
+class CollectionNotFoundError(BujoError):
+    """Aucune collection ne porte le nom demandé."""
+
+
 class PersistenceError(BujoError):
     """Erreur lors de la sauvegarde ou du chargement du journal."""
 
